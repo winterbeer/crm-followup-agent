@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>FollowUp Copilot — Admin Upload</title>
+<style>
+  body { font-family: -apple-system, Segoe UI, Arial, sans-serif; max-width: 560px; margin: 40px auto; padding: 0 20px; color: #222; }
+  h1 { font-size: 20px; margin-bottom: 4px; }
+  p.sub { color: #666; margin-top: 0; }
+  label { display: block; font-weight: 600; margin: 16px 0 6px; }
+  input[type=file] { width: 100%; }
+  button { margin-top: 20px; padding: 10px 18px; font-size: 15px; cursor: pointer; }
+  #status { margin-top: 16px; font-size: 14px; white-space: pre-wrap; }
+  #status.ok  { color: #0a7a2f; }
+  #status.err { color: #b3261e; }
+</style>
+</head>
+<body>
+  <h1>FollowUp Copilot — Daily Upload</h1>
+  <p class="sub">Admin-only. Upload today's 3 Cratio exports, then tell the rep to open their chat page.</p>
+
+  <label for="f-activities">Lead_Activities_Details_Report</label>
+  <input type="file" id="f-activities" accept=".csv">
+
+  <label for="f-sourcewise">Sourcewise_Lead_Detailed_Report</label>
+  <input type="file" id="f-sourcewise" accept=".csv">
+
+  <label for="f-active">Active_Leads</label>
+  <input type="file" id="f-active" accept=".csv">
+
+  <button id="upload-btn">Upload &amp; parse</button>
+  <div id="status"></div>
+
+<script>
+  const statusEl = document.getElementById('status');
+  const btn = document.getElementById('upload-btn');
+
+  function readAsText(file) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result);
+      r.onerror = reject;
+      r.readAsText(file);
+    });
+  }
+
+  function setStatus(msg, cls) {
+    statusEl.textContent = msg;
+    statusEl.className = cls || '';
+  }
+
+  btn.addEventListener('click', async () => {
+    const fa = document.getElementById('f-activities').files[0];
+    const fs = document.getElementById('f-sourcewise').files[0];
+    const fx = document.getElementById('f-active').files[0];
+
+    if (!fa || !fs || !fx) {
+      setStatus('Please select all three CSV files first.', 'err');
+      return;
+    }
+
+    btn.disabled = true;
+    setStatus('Reading files…');
+
+    try {
+      const [activities_content, sourcewise_content, active_content] =
+        await Promise.all([readAsText(fa), readAsText(fs), readAsText(fx)]);
+
+      setStatus('Uploading and parsing…');
+
+      const res = await fetch('/parse-exports', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          activities_filename: fa.name,
+          activities_content,
+          sourcewise_filename: fs.name,
+          sourcewise_content,
+          active_filename: fx.name,
+          active_content,
+        }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        setStatus('Error: ' + (data.detail || 'upload failed'), 'err');
+        btn.disabled = false;
+        return;
+      }
+
+      setStatus(
+        `Loaded ${data.leads_loaded} leads for ${data.date} — ${data.question_count} questions queued.\n` +
+        `The rep can now open their chat page for ${data.date}.`,
+        'ok'
+      );
+    } catch (e) {
+      setStatus('Connection error: ' + e.message, 'err');
+    }
+    btn.disabled = false;
+  });
+</script>
+</body>
+</html>

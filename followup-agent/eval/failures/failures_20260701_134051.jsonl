@@ -1,0 +1,1 @@
+// Removed for public portfolio sanitization — this file contained real production lead/customer data captured during eval runs. Content intentionally emptied; the eval harness re-populates this directory on each run.

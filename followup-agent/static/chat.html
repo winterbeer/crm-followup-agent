@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>FollowUp Copilot — Daily Review</title>
+<style>
+  body { font-family: -apple-system, Segoe UI, Arial, sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #222; }
+  h1 { font-size: 20px; margin-bottom: 4px; }
+  #setup { display: flex; gap: 8px; align-items: center; margin-bottom: 16px; }
+  #setup input[type=date] { padding: 6px; }
+  #setup button { padding: 6px 14px; cursor: pointer; }
+  #messages { border: 1px solid #ddd; border-radius: 8px; min-height: 320px; max-height: 55vh; overflow-y: auto; padding: 12px; margin-bottom: 12px; }
+  .msg { max-width: 80%; margin: 6px 0; padding: 8px 12px; border-radius: 10px; line-height: 1.4; white-space: pre-wrap; }
+  .msg.user { margin-left: auto; background: #d8ecff; }
+  .msg.bot  { margin-right: auto; background: #f1f1f1; }
+  .msg.done { margin: 12px auto; text-align: center; background: none; color: #0a7a2f; font-weight: 600; }
+  #input-row { display: flex; gap: 8px; }
+  #msg-input { flex: 1; padding: 10px; font-size: 15px; resize: none; height: 44px; }
+  #send-btn { padding: 0 18px; cursor: pointer; }
+  #hint { color: #888; font-size: 13px; margin-top: 8px; }
+</style>
+</head>
+<body>
+  <h1>FollowUp Copilot — Daily Review</h1>
+
+  <div id="setup">
+    <label for="date-input">Reviewing:</label>
+    <input type="date" id="date-input">
+    <button id="begin-btn">Begin</button>
+  </div>
+
+  <div id="messages"></div>
+
+  <div id="input-row">
+    <textarea id="msg-input" placeholder="Select a date and click Begin first…" disabled></textarea>
+    <button id="send-btn" disabled>Send</button>
+  </div>
+  <div id="hint">This continues the same conversation no matter which device opens it, as long as the date matches.</div>
+
+<script>
+  const dateInput  = document.getElementById('date-input');
+  const beginBtn   = document.getElementById('begin-btn');
+  const messagesEl = document.getElementById('messages');
+  const msgInput   = document.getElementById('msg-input');
+  const sendBtn    = document.getElementById('send-btn');
+
+  const todayISO = new Date().toISOString().slice(0, 10);
+  dateInput.value = todayISO;
+
+  let chatDate = null;
+  let threadId = null;
+  let chatReady = false;
+  let isDone = false;
+
+  function appendMsg(text, cls) {
+    const div = document.createElement('div');
+    div.className = 'msg ' + cls;
+    div.textContent = text;
+    messagesEl.appendChild(div);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+    return div;
+  }
+
+  function appendTyping() {
+    return appendMsg('…', 'bot');
+  }
+
+  function enableChat() {
+    chatReady = true;
+    msgInput.disabled = false;
+    sendBtn.disabled = false;
+    msgInput.placeholder = 'Type your reply…';
+    msgInput.focus();
+  }
+
+  function sessionComplete() {
+    isDone = true;
+    msgInput.disabled = true;
+    sendBtn.disabled = true;
+    msgInput.placeholder = 'Session complete.';
+    appendMsg('Session complete. Summary will be saved at 6:00 PM IST.', 'done');
+  }
+
+  async function sendMessage(text) {
+    if (text !== 'start') appendMsg(text, 'user');
+    msgInput.disabled = true;
+    sendBtn.disabled = true;
+    const typing = appendTyping();
+
+    try {
+      const res = await fetch('/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: text, thread_id: threadId, date: chatDate }),
+      });
+      const data = await res.json();
+      typing.remove();
+
+      if (!res.ok) {
+        appendMsg('Error: ' + (data.detail || 'something went wrong'), 'bot');
+      } else {
+        appendMsg(data.reply, 'bot');
+        if (data.done) { sessionComplete(); return; }
+      }
+    } catch (e) {
+      typing.remove();
+      appendMsg('Connection error: ' + e.message, 'bot');
+    }
+
+    if (!isDone) {
+      msgInput.disabled = false;
+      sendBtn.disabled = false;
+      msgInput.focus();
+    }
+  }
+
+  beginBtn.addEventListener('click', () => {
+    chatDate = dateInput.value;
+    if (!chatDate) return;
+    // Deterministic, date-based — not stored per-browser, so any device
+    // opening this page for the same date joins the same conversation.
+    threadId = 'rep-' + chatDate;
+
+    dateInput.disabled = true;
+    beginBtn.disabled = true;
+    messagesEl.innerHTML = '';
+    enableChat();
+    sendMessage('start');
+  });
+
+  sendBtn.addEventListener('click', () => {
+    const text = msgInput.value.trim();
+    if (!text || !chatReady || isDone) return;
+    sendMessage(text);
+    msgInput.value = '';
+  });
+
+  msgInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendBtn.click();
+    }
+  });
+</script>
+</body>
+</html>
